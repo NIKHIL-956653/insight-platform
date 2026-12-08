@@ -47,7 +47,7 @@ Scope has already expanded twice on this engagement. The gates are what protect 
 | INS-30 | Board Brief and Agenda Summary generators, RAG-grounded | |
 | INS-31 | **GATE 3** — Grounding and Citation Check runner, scored | |
 | INS-32 | React + Vite portal shell: sign-in, workspace switcher, upload, Cited Brief view | |
-| INS-33 | CI: ruff, mypy, pytest, coverage gate | eap |
+| INS-33 | CI: ruff, mypy, pytest, coverage gate — **pulled forward before INS-8** so every PR is checked automatically once the team splits | eap |
 | INS-34 | R1 gate demo script, `KNOWN_LIMITATIONS.md` updated | |
 
 ## Gate ticket acceptance criteria

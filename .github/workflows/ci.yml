@@ -1,0 +1,137 @@
+# Continuous integration.
+#
+# Three jobs. lint and unit need no services and fail fast. integration
+# brings up the same Postgres 16 + pgvector and Redis the docker-compose
+# stack uses, applies every migration, and runs the suite that exercises
+# real database constraints and refresh-token reuse detection.
+#
+# A pull request cannot merge unless all three pass - enforced by branch
+# protection on main, not by this file.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# One run per branch at a time; a new push cancels the stale run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  lint:
+    name: ruff + mypy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check . --output-format=github
+      - run: ruff format --check .
+      - run: mypy
+
+  unit:
+    name: unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -e ".[dev]"
+      # Unit tests must run with no .env and no services. If one of them
+      # needs either, it is an integration test in the wrong folder.
+      # 80 is a floor, not a target. Unit coverage alone understates the
+      # truth - api/ and auth/refresh.py are exercised by the integration
+      # job. Read the real figure off the first run and raise this.
+      - run: pytest --cov --cov-report=term-missing --cov-fail-under=80
+
+  integration:
+    name: integration tests
+    runs-on: ubuntu-latest
+    needs: [lint, unit]
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: insight
+          POSTGRES_USER: insight
+          POSTGRES_PASSWORD: ci-postgres-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U insight -d insight"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+
+    env:
+      APP_ENV: development
+      LOG_LEVEL: WARNING
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: insight
+      POSTGRES_USER: insight
+      POSTGRES_PASSWORD: ci-postgres-password
+      POSTGRES_AUDIT_USER: insight_audit
+      POSTGRES_AUDIT_PASSWORD: ci-audit-password
+      REDIS_URL: redis://localhost:6379/0
+      SPICEDB_PRESHARED_KEY: ci-spicedb-key-not-a-real-secret
+      LANGFUSE_HOST: http://localhost:3000
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -e ".[dev]"
+
+      # Settings refuses a short or placeholder JWT secret. Mint one per run.
+      - name: Generate a per-run JWT secret
+        run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      # The service container cannot mount infra/postgres/init, so apply the
+      # same init script by hand. It is the single source of truth for
+      # extensions, sidecar databases and the INSERT-only audit role.
+      - name: Initialise the database like docker-compose does
+        env:
+          PGPASSWORD: ci-postgres-password
+          INSIGHT_AUDIT_USER: insight_audit
+          INSIGHT_AUDIT_PASSWORD: ci-audit-password
+        run: |
+          sudo apt-get install -y -q postgresql-client >/dev/null
+          export PGHOST=localhost PGUSER=insight POSTGRES_USER=insight POSTGRES_DB=insight
+          bash infra/postgres/init/00-init.sh
+
+      - run: alembic upgrade head
+
+      - run: pytest -m integration
+
+      # The migration chain must be reversible, every time, or it cannot be
+      # deployed safely. Catches a forgotten enum drop before it ships.
+      - name: Migrations round-trip
+        run: |
+          alembic downgrade base
+          alembic upgrade head

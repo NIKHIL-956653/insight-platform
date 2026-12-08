@@ -1,0 +1,23 @@
+# Review routing. GitHub auto-requests the owner of any path a PR touches.
+# Branch protection requires owner approval before merge.
+
+# Default: the repo owner reviews everything not claimed below.
+*                               @NIKHIL-956653
+
+# Identity, tenancy, audit - the two security gates stay with the owner.
+/src/insight/auth/              @NIKHIL-956653
+/src/insight/authz/             @NIKHIL-956653
+/src/insight/audit/             @NIKHIL-956653
+/src/insight/models/            @NIKHIL-956653
+/src/insight/db/                @NIKHIL-956653
+/migrations/                    @NIKHIL-956653
+
+# Infrastructure and CI changes always need the owner.
+/.github/                       @NIKHIL-956653
+/infra/                         @NIKHIL-956653
+/pyproject.toml                 @NIKHIL-956653
+
+# Collaborator-owned modules. Replace the placeholders with their GitHub
+# handles once they are added as collaborators.
+# /src/insight/llm/             @SAI-KUMAR-HANDLE
+# /src/insight/streaming/       @SAI-KRISHNA-HANDLE
