@@ -54,13 +54,12 @@ def create_access_token(
 
     payload: dict[str, Any] = {
         "sub": str(user_id),
-        # A unique id per token. Unused by access tokens today; INS-7 needs
-        # it to detect refresh-token reuse, and having it from the start
-        # means the audit trail can reference a specific token.
+        # A unique id per token, so the audit trail can reference a specific
+        # token and a deny-list can target one if it is ever needed.
         "jti": str(uuid.uuid4()),
-        # Distinguishes access from refresh. Without it, a refresh token
-        # would be accepted anywhere an access token is - the classic
-        # token-confusion bug.
+        # Only tokens minted as access tokens are accepted as access tokens.
+        # Refresh tokens are opaque rather than JWTs, but any other JWT signed
+        # with this secret is rejected here - the token-confusion guard.
         "typ": ACCESS_TOKEN_TYPE,
         "iat": int(issued_at.timestamp()),
         "exp": int(expires_at.timestamp()),

@@ -36,7 +36,7 @@ class TestMinting:
         assert claims.typ == ACCESS_TOKEN_TYPE
 
     def test_each_token_has_a_unique_jti(self, settings: Settings) -> None:
-        """INS-7 needs this to detect refresh-token reuse."""
+        """Lets the audit trail and any future deny-list target one token."""
         a = decode_access_token(create_access_token(USER_ID, settings), settings)
         b = decode_access_token(create_access_token(USER_ID, settings), settings)
         assert a.jti != b.jti
@@ -80,8 +80,8 @@ class TestRejection:
             decode_access_token(f"{header}.{forged}.{signature}", settings)
 
     def test_a_refresh_token_is_not_accepted_as_an_access_token(self, settings: Settings) -> None:
-        """Token confusion: without the typ check, INS-7's long-lived
-        refresh token would be usable anywhere an access token is."""
+        """Token confusion: any other JWT signed with the same secret must
+        not pass as an access token."""
         now = datetime.now(UTC)
         token = jwt.encode(
             {

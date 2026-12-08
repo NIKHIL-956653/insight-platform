@@ -27,6 +27,23 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"  # noqa: S105 - the RFC 6750 scheme name
     expires_in: int = Field(description="Seconds until the access token expires.")
 
+    # Opaque and single-use. Presenting it to /refresh burns it and returns
+    # its successor; presenting a burned one revokes the whole session.
+    refresh_token: str
+    refresh_expires_in: int = Field(
+        description="Seconds until the refresh token expires, if not rotated first."
+    )
+
+
+class RefreshRequest(BaseModel):
+    # Ours are 43 characters. Bounding the input keeps arbitrary payloads out
+    # of the hash-and-lookup path.
+    refresh_token: str = Field(min_length=32, max_length=128)
+
+
+class LogoutRequest(RefreshRequest):
+    """Logout takes the refresh token, and revokes the session it belongs to."""
+
 
 class WorkspaceSummary(BaseModel):
     """One workspace the signed-in user can reach, and their role in it."""

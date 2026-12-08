@@ -82,8 +82,12 @@ class Settings(BaseSettings):
     # -- auth ---------------------------------------------------------------
     jwt_secret: SecretStr
     jwt_algorithm: str = "HS256"
-    access_token_ttl_seconds: int = 900
-    refresh_token_ttl_seconds: int = 1_209_600
+    access_token_ttl_seconds: int = Field(default=900, gt=0)
+    refresh_token_ttl_seconds: int = Field(default=1_209_600, gt=0)
+
+    # Hard ceiling on one sign-in, however often it refreshes. Without it a
+    # session that keeps rotating its refresh token lives forever.
+    session_absolute_ttl_seconds: int = Field(default=2_592_000, gt=0)
 
     # -- llm gateway --------------------------------------------------------
     litellm_generation_model: str = "ollama/llama3.1:8b"
@@ -186,6 +190,19 @@ class Settings(BaseSettings):
                 "JWT_SECRET is still the .env.example placeholder. That value is "
                 "public, so anyone can forge a token for any user. "
                 "Generate one with: openssl rand -hex 32"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _token_lifetimes_must_nest(self) -> Settings:
+        access = self.access_token_ttl_seconds
+        refresh = self.refresh_token_ttl_seconds
+        session = self.session_absolute_ttl_seconds
+        if not access < refresh <= session:
+            raise ValueError(
+                "Token lifetimes must nest: ACCESS_TOKEN_TTL_SECONDS < "
+                "REFRESH_TOKEN_TTL_SECONDS <= SESSION_ABSOLUTE_TTL_SECONDS "
+                f"(got {access} / {refresh} / {session})."
             )
         return self
 

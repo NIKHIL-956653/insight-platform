@@ -90,8 +90,9 @@ as a pass.
 
 ## Raised mid-release
 
-Nothing yet. Items land here instead of being folded into the ticket in flight.
+Items land here instead of being folded into the ticket in flight.
 
 | Raised during | Item | Decision at gate |
 |---|---|---|
-| | | |
+| INS-7 | **Refresh-token transport for the browser portal.** Currently returned in the JSON body. An httpOnly, Secure, SameSite cookie would keep it out of reach of XSS, at the cost of CSRF handling. Decide before INS-32. | |
+| INS-7 | **The portal must single-flight its refresh calls.** Two simultaneous refreshes with one token are indistinguishable from theft and will sign the user out. Use one shared in-flight refresh promise. A requirement on INS-32. | |

@@ -1,8 +1,8 @@
 """POST /v1/auth/login and GET /v1/auth/me against a real database.
 
-The app's get_session dependency is overridden with the test session, so
-everything a test writes shares one transaction that is rolled back at the
-end. Nothing persists.
+Fixtures live in tests/integration/conftest.py: one outer transaction per
+test, rolled back at the end, with requests committing and rolling back
+exactly as they do in production. Nothing persists.
 
     pytest -m integration
 """
@@ -10,64 +10,15 @@ end. Nothing persists.
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
 
 import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from insight.auth.password import hash_password
-from insight.config import Settings, get_settings
-from insight.db.session import create_engine, create_session_factory, get_session
-from insight.main import create_app
-from insight.models import Membership, User, Workspace, WorkspaceRole
+from insight.models import Membership, Workspace, WorkspaceRole
+from tests.integration.conftest import PASSWORD, make_user
 
 pytestmark = pytest.mark.integration
-
-PASSWORD = "a-real-password-for-testing"
-
-
-@pytest.fixture
-async def db() -> AsyncIterator[AsyncSession]:
-    get_settings.cache_clear()
-    engine = create_engine(get_settings())
-    async with create_session_factory(engine)() as session:
-        yield session
-        await session.rollback()
-    await engine.dispose()
-
-
-@pytest.fixture
-async def client(db: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
-    settings: Settings = get_settings()
-    app = create_app(settings)
-
-    async def _session() -> AsyncIterator[AsyncSession]:
-        # Deliberately no commit: the fixture's rollback is what cleans up.
-        yield db
-
-    app.dependency_overrides[get_session] = _session
-
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c
-
-
-async def make_user(
-    db: AsyncSession,
-    *,
-    password: str | None = PASSWORD,
-    is_active: bool = True,
-) -> User:
-    user = User(
-        email=f"u-{uuid.uuid4().hex[:12]}@example.com",
-        display_name="Test User",
-        password_hash=hash_password(password) if password else None,
-        is_active=is_active,
-    )
-    db.add(user)
-    await db.flush()
-    return user
 
 
 class TestLoginSucceeds:
@@ -193,14 +144,14 @@ class TestMe:
         alpha = Workspace(name="Alpha", slug=f"a-{uuid.uuid4().hex[:10]}")
         beta = Workspace(name="Beta", slug=f"b-{uuid.uuid4().hex[:10]}")
         db.add_all([alpha, beta])
-        await db.flush()
+        await db.commit()
         db.add_all(
             [
                 Membership(workspace_id=alpha.id, user_id=user.id, role=WorkspaceRole.OWNER),
                 Membership(workspace_id=beta.id, user_id=user.id, role=WorkspaceRole.VIEWER),
             ]
         )
-        await db.flush()
+        await db.commit()
 
         login = await client.post(
             "/v1/auth/login", json={"email": user.email, "password": PASSWORD}
@@ -219,9 +170,9 @@ class TestMe:
         user = await make_user(db)
         ws = Workspace(name="Closed", slug=f"c-{uuid.uuid4().hex[:10]}", is_active=False)
         db.add(ws)
-        await db.flush()
+        await db.commit()
         db.add(Membership(workspace_id=ws.id, user_id=user.id))
-        await db.flush()
+        await db.commit()
 
         login = await client.post(
             "/v1/auth/login", json={"email": user.email, "password": PASSWORD}
@@ -245,5 +196,5 @@ class TestMe:
         assert (await client.get("/v1/auth/me", headers=headers)).status_code == 200
 
         user.is_active = False
-        await db.flush()
+        await db.commit()
         assert (await client.get("/v1/auth/me", headers=headers)).status_code == 401
