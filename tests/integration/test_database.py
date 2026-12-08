@@ -63,9 +63,7 @@ class TestExtensions:
         finally:
             await engine.dispose()
 
-    async def test_server_side_uuid_generation_works(
-        self, live_settings: Settings
-    ) -> None:
+    async def test_server_side_uuid_generation_works(self, live_settings: Settings) -> None:
         """UUIDPrimaryKeyMixin declares gen_random_uuid() as a server default."""
         engine = create_engine(live_settings)
         try:
