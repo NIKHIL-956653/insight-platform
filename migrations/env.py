@@ -10,15 +10,15 @@ import asyncio
 from logging.config import fileConfig
 from typing import Any
 
-# Importing the models package registers every model on Base.metadata.
-# Without it autogenerate sees an empty schema and proposes dropping
-# everything. Populated from INS-5.
-import insight.models
 from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
+# Importing the models package registers every model on Base.metadata.
+# Without it autogenerate sees an empty schema and proposes dropping
+# everything. Populated from INS-5.
+import insight.models
 from insight.config import get_settings
 from insight.db.base import Base
 
