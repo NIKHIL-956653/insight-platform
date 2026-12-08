@@ -1,3 +1,8 @@
+# A pattern with a trailing slash and no leading slash, like "models/",
+# matches a directory of that name AT ANY DEPTH - including source packages
+# such as src/insight/models/. Generic directory names are therefore anchored
+# to the repository root with a leading "/". Keep it that way.
+
 # ---------------------------------------------------------------------------
 # Python
 # ---------------------------------------------------------------------------
@@ -5,15 +10,15 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.so
-build/
-dist/
+/build/
+/dist/
 *.egg-info/
 .eggs/
 
 # virtualenv
 .venv/
-venv/
-env/
+/venv/
+/env/
 
 # ---------------------------------------------------------------------------
 # Secrets — never commit
@@ -25,17 +30,17 @@ env/
 *.key
 *.crt
 *.p12
-secrets/
+/secrets/
 spicedb_preshared_key*
 
 # ---------------------------------------------------------------------------
 # CLIENT DATA — Pro Tech board packs are confidential and must never be
 # committed, not even redacted. Test fixtures are the one exception.
 # ---------------------------------------------------------------------------
-data/
-corpus/
-uploads/
-storage/
+/data/
+/corpus/
+/uploads/
+/storage/
 *.pdf
 *.docx
 *.xlsx
@@ -60,7 +65,7 @@ htmlcov/
 # Local models and embedding caches (big, reproducible, not source)
 # ---------------------------------------------------------------------------
 .ollama/
-models/
+/models/
 *.gguf
 *.safetensors
 .cache/
@@ -78,9 +83,9 @@ npm-debug.log*
 # Logs, local docker volumes
 # ---------------------------------------------------------------------------
 *.log
-logs/
+/logs/
 .docker-volumes/
-pgdata/
+/pgdata/
 
 # ---------------------------------------------------------------------------
 # IDE and OS
