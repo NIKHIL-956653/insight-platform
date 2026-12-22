@@ -7,7 +7,13 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, status
 from sqlalchemy import func, select
 
-from insight.api.deps import CREDENTIALS_EXCEPTION, CurrentUser, SessionDep, SettingsDep
+from insight.api.deps import (
+    CREDENTIALS_EXCEPTION,
+    AuthSessionDep,
+    CurrentUser,
+    SessionDep,
+    SettingsDep,
+)
 from insight.auth.password import hash_password, needs_rehash, verify_dummy, verify_password
 from insight.auth.refresh import (
     FamilyRevokedError,
@@ -45,7 +51,9 @@ def _seconds_until(moment: datetime, now: datetime) -> int:
 )
 async def login(
     payload: LoginRequest,
-    session: SessionDep,
+    # Owner session: no user is bound yet, so the RLS-governed app role
+    # could not even find the account. Same for refresh and logout.
+    session: AuthSessionDep,
     settings: SettingsDep,
 ) -> TokenResponse:
     """Authenticate and start a session.
@@ -98,7 +106,7 @@ async def login(
 )
 async def refresh(
     payload: RefreshRequest,
-    session: SessionDep,
+    session: AuthSessionDep,
     settings: SettingsDep,
 ) -> TokenResponse:
     """Rotate: the presented token is burned and its successor returned.
@@ -137,7 +145,7 @@ async def refresh(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="End the session a refresh token belongs to",
 )
-async def logout(payload: LogoutRequest, session: SessionDep) -> None:
+async def logout(payload: LogoutRequest, session: AuthSessionDep) -> None:
     """Revoke the session. Always 204.
 
     An unknown or already-revoked token gets the same answer as a live one,

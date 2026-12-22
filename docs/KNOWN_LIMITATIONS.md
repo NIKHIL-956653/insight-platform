@@ -32,7 +32,17 @@ the Grounding Evaluator. Roughly $150. No code changes, no rebuild.
 
 ---
 
-## 2. Embedding model choice is not a configuration swap
+## 2. Row-level security covers four tables, not all tables
+
+As of INS-8, `workspaces`, `memberships`, `users` and `refresh_tokens` have
+policies. Tables added later (documents, chunks, briefs, meetings) must add
+theirs in the migration that creates them via `insight.db.rls.enable_tenant_rls`.
+Until INS-18 adds the "every workspace_id column has RLS" assertion to CI,
+this is enforced by review, not automation.
+
+---
+
+## 3. Embedding model choice is not a configuration swap
 
 This is the one architectural decision on the project that cannot be reversed cheaply.
 
@@ -49,7 +59,7 @@ answered before indexing at scale.
 
 ---
 
-## 3. Local generation quality is below production
+## 4. Local generation quality is below production
 
 Prompts tuned against a local model may not transfer cleanly to the production model. Brief
 quality, adversarial simulator personas and judge-then-generate behaviour will all need
@@ -59,7 +69,7 @@ This is a known cost of developing without production model access, not a defect
 
 ---
 
-## 4. Three items depend on Pro Tech's infrastructure
+## 5. Three items depend on Pro Tech's infrastructure
 
 These were never within Thretrix's gift at any budget. They are blocked on client
 provisioning, not on money or effort:
@@ -72,7 +82,7 @@ provisioning, not on money or effort:
 
 ---
 
-## 5. Compliance obligations are unanswered
+## 6. Compliance obligations are unanswered
 
 Whether Pro Tech requires SOC 2 or ISO 27001 alignment has been asked across four messages
 and not answered. This affects R1 design decisions, not only the R4 handover — control

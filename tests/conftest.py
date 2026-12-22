@@ -16,6 +16,7 @@ from insight.config import Settings, get_settings
 # the process rather than quietly fall back to something insecure.
 REQUIRED_SECRETS: dict[str, Any] = {
     "postgres_password": "test-pg-password",
+    "postgres_app_password": "test-app-password",
     "postgres_audit_password": "test-audit-password",
     "spicedb_preshared_key": "test-spicedb-key",
     # 64 hex characters, like `openssl rand -hex 32` produces. A short or
