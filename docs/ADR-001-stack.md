@@ -28,7 +28,9 @@ filter, and including raw SQL. Isolation that depends on remembering to filter i
 isolation.
 
 The audit log additionally uses a separate INSERT-only database role, so application code
-cannot rewrite history even if compromised.
+cannot rewrite history even if compromised. Each audit row carries the hash of the one before
+it; sensitive fields are sealed under per-subject keys so erasure is a key deletion, never a
+row edit (INS-11..13).
 
 ### 2. Free and open-source infrastructure
 

@@ -34,11 +34,31 @@ the Grounding Evaluator. Roughly $150. No code changes, no rebuild.
 
 ## 2. Row-level security covers four tables, not all tables
 
-As of INS-8, `workspaces`, `memberships`, `users` and `refresh_tokens` have
-policies. Tables added later (documents, chunks, briefs, meetings) must add
+As of INS-11, `workspaces`, `memberships`, `users`, `refresh_tokens`, `audit_events` and
+`audit_keys` have policies. Tables added later (documents, chunks, briefs, meetings) must add
 theirs in the migration that creates them via `insight.db.rls.enable_tenant_rls`.
 Until INS-18 adds the "every workspace_id column has RLS" assertion to CI,
 this is enforced by review, not automation.
+
+---
+
+## 2a. The audit chain is tamper-evident, not tamper-proof
+
+The hash chain (INS-11/12) makes any edit, deletion or reordering of a historical audit row
+detectable by `verify_chain()`. It does not make such edits impossible: the database owner
+role can still perform them. What it guarantees is that they cannot be performed *silently*.
+
+Two consequences:
+
+- The owner role's credentials are the trust boundary. They belong to migrations and
+  operators, never to the running application, which uses the app role (read-only on audit
+  tables) and the audit role (append-only).
+- Deleting the newest rows leaves a shorter chain that still verifies. Catching that needs
+  the head hash recorded somewhere the owner role cannot reach - see the backlog note.
+
+Crypto-shredding (INS-13) is irreversible by design. Once a subject's key is deleted the
+sealed fields are unrecoverable by anyone, including with the master key. The master key
+itself must be in a secret store in production: losing it loses every sealed field at once.
 
 ---
 

@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     # code holds these credentials but cannot UPDATE or DELETE with them.
     postgres_audit_user: str = "insight_audit"
     postgres_audit_password: SecretStr
+    # Master key that wraps the per-subject data keys for sealed audit
+    # fields (INS-13). 64 hex chars = 32 bytes. Lose it and every sealed
+    # field is gone; leak it and none of them are - so it belongs in a
+    # secret store in production, not in .env.
+    audit_master_key: SecretStr
 
     # Connection pool. pre_ping costs one round trip per checkout and saves
     # you from every stale-connection bug after a Postgres restart or a
@@ -200,6 +205,24 @@ class Settings(BaseSettings):
                 "migration role would disable tenant isolation entirely."
             )
         return self
+
+    @model_validator(mode="after")
+    def _audit_master_key_is_32_bytes_hex(self) -> Settings:
+        value = self.audit_master_key.get_secret_value()
+        try:
+            raw = bytes.fromhex(value)
+        except ValueError:
+            raw = b""
+        if len(raw) != 32 or value.lower().startswith(PLACEHOLDER_PREFIXES):
+            raise ValueError(
+                "AUDIT_MASTER_KEY must be 64 hex characters (32 bytes). "
+                "Generate one with: openssl rand -hex 32"
+            )
+        return self
+
+    @property
+    def audit_master_key_bytes(self) -> bytes:
+        return bytes.fromhex(self.audit_master_key.get_secret_value())
 
     @model_validator(mode="after")
     def _jwt_secret_must_be_real(self) -> Settings:
