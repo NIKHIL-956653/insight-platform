@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from insight.auth.password import hash_password
 from insight.config import get_settings
-from insight.db.session import create_engine, get_session
+from insight.db.session import create_engine, get_auth_session, get_session
 from insight.main import create_app
 from insight.models import User
 
@@ -69,7 +69,12 @@ async def client(db: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
             await db.rollback()
             raise
 
+    # Both the request session and the pre-tenant auth session are the same
+    # owner-connection transaction here. That is fine for everything EXCEPT
+    # the RLS tests, which must run as the app role to mean anything - they
+    # build their own fixture in test_rls.py.
     app.dependency_overrides[get_session] = _session
+    app.dependency_overrides[get_auth_session] = _session
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:

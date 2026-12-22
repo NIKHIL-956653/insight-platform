@@ -95,4 +95,6 @@ Items land here instead of being folded into the ticket in flight.
 | Raised during | Item | Decision at gate |
 |---|---|---|
 | INS-7 | **Refresh-token transport for the browser portal.** Currently returned in the JSON body. An httpOnly, Secure, SameSite cookie would keep it out of reach of XSS, at the cost of CSRF handling. Decide before INS-32. | |
+| INS-8 | **Only four tables carry RLS today.** `documents`, `chunks` and every future tenant table MUST call `enable_tenant_rls()` in the migration that creates them. Add a test in INS-18 that asserts every table with a `workspace_id` column has `relrowsecurity = true` - so a forgotten policy fails CI, not a client audit. | |
+| INS-8 | **Refresh/logout run on the owner engine.** By design (pre-tenant), but it means `auth/` is the one module where a bug sees every row. Review with that in mind. | |
 | INS-7 | **The portal must single-flight its refresh calls.** Two simultaneous refreshes with one token are indistinguishable from theft and will sign the user out. Use one shared in-flight refresh promise. A requirement on INS-32. | |

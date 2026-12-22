@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     postgres_user: str = "insight"
     postgres_password: SecretStr
 
+    # The role requests run as. It must NOT own the tables: Postgres skips
+    # row-level security for a table's owner, so an app connecting as the
+    # migration role would see every tenant's rows no matter what policies
+    # say. Migrations run as postgres_user (the owner); requests run as this.
+    postgres_app_user: str = "insight_app"
+    postgres_app_password: SecretStr
+
     # Separate INSERT-only role for the audit chain (INS-11). Application
     # code holds these credentials but cannot UPDATE or DELETE with them.
     postgres_audit_user: str = "insight_audit"
@@ -128,6 +135,15 @@ class Settings(BaseSettings):
         )
 
     @property
+    def app_database_url(self) -> str:
+        """Async DSN for the request-serving role, which RLS applies to."""
+        return (
+            f"postgresql+asyncpg://{self.postgres_app_user}:"
+            f"{self.postgres_app_password.get_secret_value()}@"
+            f"{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+    @property
     def audit_database_url(self) -> str:
         """Async DSN for the INSERT-only audit role."""
         return (
@@ -173,6 +189,16 @@ class Settings(BaseSettings):
                     "Production inference must route inside the client tenancy "
                     "(Bedrock / Azure OpenAI). See docs/ADR-001-stack.md."
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _app_role_must_not_be_the_owner(self) -> Settings:
+        if self.postgres_app_user == self.postgres_user:
+            raise ValueError(
+                "POSTGRES_APP_USER must differ from POSTGRES_USER. The owner of the "
+                "tables bypasses row-level security, so serving requests as the "
+                "migration role would disable tenant isolation entirely."
+            )
         return self
 
     @model_validator(mode="after")

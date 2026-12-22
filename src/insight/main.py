@@ -11,7 +11,12 @@ from fastapi import FastAPI
 from insight import __version__
 from insight.api.v1 import auth as auth_routes
 from insight.config import Settings, get_settings
-from insight.db.session import create_engine, create_session_factory, dispose_engine
+from insight.db.session import (
+    create_app_engine,
+    create_engine,
+    create_session_factory,
+    dispose_engine,
+)
 from insight.logging import configure_logging, get_logger
 
 log = get_logger(__name__)
@@ -30,15 +35,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     # create_async_engine does not connect eagerly, so building it here is
     # cheap and the app still starts when Postgres is briefly unavailable.
-    engine = create_engine(settings)
+    # The request engine connects as the non-owner app role so that
+    # row-level security is actually enforced (see db/session.py).
+    engine = create_app_engine(settings)
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
-    log.info("database pool ready", pool_size=settings.db_pool_size)
+
+    # Owner engine: the pre-tenant auth path only (see db/session.py).
+    auth_engine = create_engine(settings)
+    app.state.auth_engine = auth_engine
+    app.state.auth_session_factory = create_session_factory(auth_engine)
+    log.info("database pools ready", pool_size=settings.db_pool_size)
 
     try:
         yield
     finally:
         await dispose_engine(engine)
+        await dispose_engine(auth_engine)
         log.info("stopped")
 
 

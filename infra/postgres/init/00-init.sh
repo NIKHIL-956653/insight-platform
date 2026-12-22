@@ -22,6 +22,22 @@ psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER}" --dbname postgres <<-SQL
 	CREATE DATABASE langfuse;
 SQL
 
+echo "[init] request-serving app role: ${INSIGHT_APP_USER}"
+psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" <<-SQL
+	CREATE ROLE ${INSIGHT_APP_USER} LOGIN PASSWORD '${INSIGHT_APP_PASSWORD}';
+	GRANT CONNECT ON DATABASE ${POSTGRES_DB} TO ${INSIGHT_APP_USER};
+	GRANT USAGE ON SCHEMA public TO ${INSIGHT_APP_USER};
+
+	-- Full DML, but NOT ownership. Row-level security is skipped for a
+	-- table's owner, so the role that serves requests must be a different
+	-- role from the one that runs migrations. That separation is the whole
+	-- basis of tenant isolation (INS-8).
+	ALTER DEFAULT PRIVILEGES IN SCHEMA public
+	  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${INSIGHT_APP_USER};
+	ALTER DEFAULT PRIVILEGES IN SCHEMA public
+	  GRANT USAGE, SELECT ON SEQUENCES TO ${INSIGHT_APP_USER};
+SQL
+
 echo "[init] INSERT-only audit role: ${INSIGHT_AUDIT_USER}"
 psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" <<-SQL
 	CREATE ROLE ${INSIGHT_AUDIT_USER} LOGIN PASSWORD '${INSIGHT_AUDIT_PASSWORD}';

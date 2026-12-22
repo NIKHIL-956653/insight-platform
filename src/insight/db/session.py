@@ -22,7 +22,11 @@ from insight.config import Settings
 
 
 def create_engine(settings: Settings) -> AsyncEngine:
-    """Build the async engine for the application role."""
+    """Engine for the OWNER role: migrations and maintenance only.
+
+    Requests must never run on this engine. The owner bypasses row-level
+    security, so a request here would see every tenant. Use create_app_engine.
+    """
     return create_async_engine(
         settings.database_url,
         echo=settings.db_echo,
@@ -31,6 +35,22 @@ def create_engine(settings: Settings) -> AsyncEngine:
         pool_pre_ping=settings.db_pool_pre_ping,
         # Recycle below typical idle timeouts on managed Postgres so a
         # connection is never handed out after the server has dropped it.
+        pool_recycle=1800,
+    )
+
+
+def create_app_engine(settings: Settings) -> AsyncEngine:
+    """Engine for the request-serving role. Row-level security applies here.
+
+    The only engine request handlers may use. It connects as a role that does
+    not own the tables, which is the precondition for RLS to be enforced.
+    """
+    return create_async_engine(
+        settings.app_database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_pre_ping=settings.db_pool_pre_ping,
         pool_recycle=1800,
     )
 
@@ -77,6 +97,29 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     INS-8 wraps this to set the tenant context for RLS.
     """
     factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    session = factory()
+    try:
+        yield session
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+async def get_auth_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """Session on the OWNER engine, for the pre-tenant auth path only.
+
+    Login, refresh and resolving a bearer token all happen before any user
+    or tenant is bound - and under RLS the app role sees nothing until one
+    is. These steps run as the owner, which RLS does not apply to.
+
+    This is the one place the owner engine serves a request, and it is
+    deliberately narrow: auth/ and the tenant resolver. A handler that
+    imports this is a review failure.
+    """
+    factory: async_sessionmaker[AsyncSession] = request.app.state.auth_session_factory
     session = factory()
     try:
         yield session
