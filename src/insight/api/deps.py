@@ -9,9 +9,15 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from insight.audit import AuditWriter
 from insight.auth.tokens import TokenError, decode_access_token
 from insight.config import Settings
-from insight.db.session import get_auth_session, get_session
+from insight.db.session import (
+    create_audit_engine,
+    create_session_factory,
+    get_auth_session,
+    get_session,
+)
 from insight.models import User
 
 USER_SETTING = "app.user_id"
@@ -34,6 +40,28 @@ def get_app_settings(request: Request) -> Settings:
 
 
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
+
+
+def get_audit_writer(request: Request) -> AuditWriter:
+    """The process-wide audit writer (INS-11).
+
+    Built lazily on first use rather than only in lifespan, so an app
+    constructed without lifespan (tests, scripts) still audits. Tests that
+    need control over the transaction override this dependency.
+    """
+    writer: AuditWriter | None = getattr(request.app.state, "audit", None)
+    if writer is None:
+        settings = get_app_settings(request)
+        engine = create_audit_engine(settings)
+        request.app.state.audit_engine = engine
+        writer = AuditWriter.for_sessions(
+            create_session_factory(engine), settings.audit_master_key_bytes
+        )
+        request.app.state.audit = writer
+    return writer
+
+
+AuditDep = Annotated[AuditWriter, Depends(get_audit_writer)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 AuthSessionDep = Annotated[AsyncSession, Depends(get_auth_session)]
 

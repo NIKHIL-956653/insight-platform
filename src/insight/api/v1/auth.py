@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, status
@@ -9,6 +10,7 @@ from sqlalchemy import func, select
 
 from insight.api.deps import (
     CREDENTIALS_EXCEPTION,
+    AuditDep,
     AuthSessionDep,
     CurrentUser,
     SessionDep,
@@ -43,6 +45,24 @@ def _seconds_until(moment: datetime, now: datetime) -> int:
     return max(0, int((moment - now).total_seconds()))
 
 
+async def _login_rejected(audit: AuditDep, *, email: str, user: User | None, reason: str) -> None:
+    """Audit a failed sign-in without putting the email on the permanent record.
+
+    The address is sealed under a key for the hashed address, so a later
+    erasure request for that person can shred it; the chain keeps the fact
+    that *an* attempt happened and why it failed.
+    """
+    await audit.record(
+        action="auth.login_rejected",
+        actor_user_id=user.id if user else None,
+        target_type="user" if user else None,
+        target_id=str(user.id) if user else None,
+        payload={"reason": reason},
+        sealed={"email": email},
+        subject="email:" + hashlib.sha256(email.lower().encode()).hexdigest(),
+    )
+
+
 @router.post(
     "/login",
     response_model=TokenResponse,
@@ -55,6 +75,7 @@ async def login(
     # could not even find the account. Same for refresh and logout.
     session: AuthSessionDep,
     settings: SettingsDep,
+    audit: AuditDep,
 ) -> TokenResponse:
     """Authenticate and start a session.
 
@@ -69,14 +90,17 @@ async def login(
     if user is None:
         verify_dummy()
         log.info("login rejected", reason="no_such_user")
+        await _login_rejected(audit, email=payload.email, user=None, reason="no_such_user")
         raise CREDENTIALS_EXCEPTION
 
     if not verify_password(payload.password, user.password_hash):
         log.info("login rejected", reason="bad_password", user_id=str(user.id))
+        await _login_rejected(audit, email=payload.email, user=user, reason="bad_password")
         raise CREDENTIALS_EXCEPTION
 
     if not user.is_active:
         log.info("login rejected", reason="inactive", user_id=str(user.id))
+        await _login_rejected(audit, email=payload.email, user=user, reason="inactive")
         raise CREDENTIALS_EXCEPTION
 
     # Sign-in is the only moment the plaintext exists, so it is the only
@@ -91,6 +115,13 @@ async def login(
     refresh = await issue_refresh_token(session, user_id=user.id, settings=settings, now=now)
 
     log.info("login accepted", user_id=str(user.id), family_id=str(refresh.family_id))
+    await audit.record(
+        action="auth.login",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        payload={"family_id": str(refresh.family_id)},
+    )
     return TokenResponse(
         access_token=create_access_token(user.id, settings, now=now),
         expires_in=settings.access_token_ttl_seconds,
@@ -108,6 +139,7 @@ async def refresh(
     payload: RefreshRequest,
     session: AuthSessionDep,
     settings: SettingsDep,
+    audit: AuditDep,
 ) -> TokenResponse:
     """Rotate: the presented token is burned and its successor returned.
 
@@ -127,6 +159,12 @@ async def refresh(
             reason=exc.reason,
             family_id=str(exc.family_id),
         )
+        await audit.record(
+            action="auth.refresh_family_revoked",
+            target_type="refresh_family",
+            target_id=str(exc.family_id),
+            payload={"reason": exc.reason},
+        )
         raise CREDENTIALS_EXCEPTION from None
     except RefreshError as exc:
         log.info("refresh rejected", reason=str(exc))
@@ -145,7 +183,7 @@ async def refresh(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="End the session a refresh token belongs to",
 )
-async def logout(payload: LogoutRequest, session: AuthSessionDep) -> None:
+async def logout(payload: LogoutRequest, session: AuthSessionDep, audit: AuditDep) -> None:
     """Revoke the session. Always 204.
 
     An unknown or already-revoked token gets the same answer as a live one,
@@ -156,6 +194,8 @@ async def logout(payload: LogoutRequest, session: AuthSessionDep) -> None:
     """
     revoked = await revoke_by_token(session, payload.refresh_token)
     log.info("logout", matched=revoked)
+    if revoked:
+        await audit.record(action="auth.logout", payload={})
 
 
 @router.get(

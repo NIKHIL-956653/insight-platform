@@ -22,6 +22,7 @@ REQUIRED_SECRETS: dict[str, Any] = {
     # 64 hex characters, like `openssl rand -hex 32` produces. A short or
     # placeholder value is now rejected by Settings.
     "jwt_secret": "a3f1" * 16,
+    "audit_master_key": "7b2c" * 16,
 }
 
 

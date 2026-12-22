@@ -9,10 +9,13 @@ from typing import Any
 from fastapi import FastAPI
 
 from insight import __version__
+from insight.api.v1 import audit as audit_routes
 from insight.api.v1 import auth as auth_routes
+from insight.audit import AuditWriter
 from insight.config import Settings, get_settings
 from insight.db.session import (
     create_app_engine,
+    create_audit_engine,
     create_engine,
     create_session_factory,
     dispose_engine,
@@ -45,6 +48,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     auth_engine = create_engine(settings)
     app.state.auth_engine = auth_engine
     app.state.auth_session_factory = create_session_factory(auth_engine)
+
+    # Audit engine: the INSERT-only role, its own connections, its own
+    # transactions - a request rolling back never takes its audit row with it.
+    audit_engine = create_audit_engine(settings)
+    app.state.audit_engine = audit_engine
+    app.state.audit = AuditWriter.for_sessions(
+        create_session_factory(audit_engine), settings.audit_master_key_bytes
+    )
     log.info("database pools ready", pool_size=settings.db_pool_size)
 
     try:
@@ -52,6 +63,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         await dispose_engine(engine)
         await dispose_engine(auth_engine)
+        await dispose_engine(audit_engine)
         log.info("stopped")
 
 
@@ -91,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     app.include_router(auth_routes.router)
+    app.include_router(audit_routes.router)
     return app
 
 
