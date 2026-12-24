@@ -1,0 +1,48 @@
+// InSight authorization model (INS-10). Loaded by insight.authz.schema and
+// written to SpiceDB at startup. Change it here, never in the SpiceDB UI.
+//
+// Design rule for board material: a plain member sees NOTHING by default.
+// Documents and meetings are visible to the people they are shared with,
+// and to workspace admins/owners. Membership alone grants the right to be
+// shared with, not the right to see.
+
+definition user {}
+
+definition workspace {
+    relation owner: user
+    relation admin: user
+    relation member: user
+
+    // Can this user act inside the workspace at all? (Join, list what is
+    // shared with them, be a share target.) Owners and admins are members
+    // too, by union - no need to write both relations.
+    permission view = member + admin + owner
+
+    // Can this user create things, share things, invite, see everything?
+    permission manage = admin + owner
+
+    // Owner-only: delete the workspace, change owners, run shredding.
+    permission administer = owner
+}
+
+definition document {
+    relation workspace: workspace
+    relation viewer: user
+    relation editor: user
+
+    permission view = viewer + editor + workspace->manage
+    permission edit = editor + workspace->manage
+    permission share = workspace->manage
+    permission delete = workspace->manage
+}
+
+definition meeting {
+    relation workspace: workspace
+    relation attendee: user
+    relation organizer: user
+
+    permission view = attendee + organizer + workspace->manage
+    permission manage = organizer + workspace->manage
+    // Run the multi-agent simulator against this meeting's material.
+    permission simulate = organizer + workspace->manage
+}

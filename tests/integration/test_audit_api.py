@@ -18,6 +18,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from insight.audit import SYSTEM_WORKSPACE, AuditWriter, verify_chain
+from insight.authz import InMemoryAuthorizer
+from insight.authz.sync import sync_membership
 from insight.config import get_settings
 from insight.db.session import create_audit_engine, create_engine
 from insight.db.tenancy import WORKSPACE_HEADER
@@ -75,6 +77,7 @@ async def api(
         get_settings().audit_master_key_bytes,
     )
     app.dependency_overrides[get_audit_writer] = lambda: writer
+    app.state.authz = InMemoryAuthorizer()
     return client
 
 
@@ -84,13 +87,18 @@ async def _login(api: httpx.AsyncClient, account: Account) -> str:
     return str(r.json()["access_token"])
 
 
-async def _workspace(db: AsyncSession, user_id: uuid.UUID, role: WorkspaceRole) -> uuid.UUID:
+async def _workspace(
+    db: AsyncSession, user_id: uuid.UUID, role: WorkspaceRole, api: httpx.AsyncClient
+) -> uuid.UUID:
     run = uuid.uuid4().hex[:8]
     ws = Workspace(name=f"W {run}", slug=f"w-{run}")
     db.add(ws)
     await db.flush()
     db.add(Membership(workspace_id=ws.id, user_id=user_id, role=role))
     await db.commit()
+    # Postgres says who is a member; the authorizer says what they may do.
+    authz = api._transport.app.state.authz  # type: ignore[attr-defined]
+    await sync_membership(authz, workspace_id=ws.id, user_id=user_id, role=role)
     return ws.id
 
 
@@ -180,7 +188,7 @@ class TestEndpoints:
         self, api: httpx.AsyncClient, db: AsyncSession, audit_engine: AsyncEngine
     ) -> None:
         account = await make_account(db)
-        ws = await _workspace(db, account.id, WorkspaceRole.MEMBER)
+        ws = await _workspace(db, account.id, WorkspaceRole.MEMBER, api)
         writer = AuditWriter.for_sessions(
             async_sessionmaker(audit_engine), get_settings().audit_master_key_bytes
         )
@@ -221,7 +229,7 @@ class TestEndpoints:
         self, api: httpx.AsyncClient, db: AsyncSession
     ) -> None:
         member = await make_account(db)
-        ws = await _workspace(db, member.id, WorkspaceRole.MEMBER)
+        ws = await _workspace(db, member.id, WorkspaceRole.MEMBER, api)
         token = await _login(api, member)
         r = await api.get(
             "/v1/audit/verify",
@@ -229,11 +237,42 @@ class TestEndpoints:
         )
         assert r.status_code == 403
 
+    async def test_verify_allowed_for_admin_by_authorizer(
+        self, api: httpx.AsyncClient, db: AsyncSession
+    ) -> None:
+        admin = await make_account(db)
+        ws = await _workspace(db, admin.id, WorkspaceRole.ADMIN, api)
+        token = await _login(api, admin)
+        r = await api.get(
+            "/v1/audit/verify",
+            headers={"Authorization": f"Bearer {token}", WORKSPACE_HEADER: str(ws)},
+        )
+        assert r.status_code == 200, r.text
+
+    async def test_verify_is_503_when_authorizer_is_down(
+        self, api: httpx.AsyncClient, db: AsyncSession
+    ) -> None:
+        """Fail closed: no authorizer, no answer - never a 200."""
+        owner = await make_account(db)
+        ws = await _workspace(db, owner.id, WorkspaceRole.OWNER, api)
+        token = await _login(api, owner)
+        app = api._transport.app  # type: ignore[attr-defined]
+        saved = app.state.authz
+        del app.state.authz
+        try:
+            r = await api.get(
+                "/v1/audit/verify",
+                headers={"Authorization": f"Bearer {token}", WORKSPACE_HEADER: str(ws)},
+            )
+        finally:
+            app.state.authz = saved
+        assert r.status_code == 503
+
     async def test_verify_reports_for_owner(
         self, api: httpx.AsyncClient, db: AsyncSession, audit_engine: AsyncEngine
     ) -> None:
         owner = await make_account(db)
-        ws = await _workspace(db, owner.id, WorkspaceRole.OWNER)
+        ws = await _workspace(db, owner.id, WorkspaceRole.OWNER, api)
         writer = AuditWriter.for_sessions(
             async_sessionmaker(audit_engine), get_settings().audit_master_key_bytes
         )

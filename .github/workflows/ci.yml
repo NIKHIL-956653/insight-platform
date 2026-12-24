@@ -101,6 +101,9 @@ jobs:
       POSTGRES_AUDIT_PASSWORD: ci-audit-password
       REDIS_URL: redis://localhost:6379/0
       SPICEDB_PRESHARED_KEY: ci-spicedb-key-not-a-real-secret
+      SPICEDB_ENDPOINT: localhost:50051
+      SPICEDB_INSECURE: "true"
+      SPICEDB_REQUIRED: "1"   # a missing SpiceDB fails the authz suite, never skips it
       LANGFUSE_HOST: http://localhost:3000
 
     steps:
@@ -133,6 +136,20 @@ jobs:
           bash infra/postgres/init/00-init.sh
 
       - run: alembic upgrade head
+
+      # SpiceDB as a service container is not possible - services take no
+      # command, and SpiceDB needs `serve`. Run it directly. Memory datastore:
+      # the integration suite writes the schema itself and cleans up.
+      - name: Start SpiceDB
+        run: |
+          docker run -d --name spicedb -p 50051:50051 authzed/spicedb:latest \
+            serve --grpc-preshared-key "$SPICEDB_PRESHARED_KEY" --datastore-engine memory
+          for i in $(seq 1 30); do
+            if docker exec spicedb /usr/local/bin/grpc_health_probe -addr=localhost:50051 >/dev/null 2>&1; then
+              echo "spicedb ready"; break
+            fi
+            sleep 1
+          done
 
       - run: pytest -m integration
 

@@ -12,6 +12,8 @@ from insight import __version__
 from insight.api.v1 import audit as audit_routes
 from insight.api.v1 import auth as auth_routes
 from insight.audit import AuditWriter
+from insight.authz import SpiceDBAuthorizer, load_schema
+from insight.authz.backend import Authorizer, AuthzUnavailableError
 from insight.config import Settings, get_settings
 from insight.db.session import (
     create_app_engine,
@@ -48,6 +50,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     auth_engine = create_engine(settings)
     app.state.auth_engine = auth_engine
     app.state.auth_session_factory = create_session_factory(auth_engine)
+
+    # Authorizer (INS-10). The schema is written on every start - SpiceDB
+    # treats an unchanged schema as a no-op. If SpiceDB is unreachable the
+    # app still starts, and every guarded route answers 503 until it is:
+    # fail closed, never open.
+    authz: Authorizer = SpiceDBAuthorizer(
+        settings.spicedb_endpoint,
+        settings.spicedb_preshared_key.get_secret_value(),
+        insecure=settings.spicedb_insecure,
+    )
+    try:
+        await authz.ensure_schema(load_schema())
+    except AuthzUnavailableError as exc:
+        log.error("authz.schema_not_written", error=str(exc))
+    app.state.authz = authz
 
     # Audit engine: the INSERT-only role, its own connections, its own
     # transactions - a request rolling back never takes its audit row with it.
