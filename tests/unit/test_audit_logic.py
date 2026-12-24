@@ -213,7 +213,9 @@ class TestWriter:
         r3 = await writer.record(action="a", workspace_id=WS, sealed={"e": "z"}, subject="s2")
         assert r1.key_id == r2.key_id != r3.key_id
         assert len(session.keys) == 2
-        assert b"x" not in (session.events[0].sealed or b"")
+        # The sealed JSON is {"e":"x"}; a single byte could appear in random
+        # ciphertext by chance, so check for the whole plaintext string.
+        assert b'{"e":"x"}' not in (session.events[0].sealed or b"")
 
     async def test_unseal_round_trips_and_fails_closed_after_shred(
         self, writer: AuditWriter, session: FakeSession, db: AsyncSession
