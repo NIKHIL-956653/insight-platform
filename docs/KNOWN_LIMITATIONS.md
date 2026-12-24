@@ -62,6 +62,25 @@ itself must be in a secret store in production: losing it loses every sealed fie
 
 ---
 
+## 2b. Authorization is enforced in SpiceDB; Postgres still carries a role column
+
+INS-10 makes SpiceDB the decision point for "may this user do X": the `/v1/audit/verify`
+guard asks `workspace#manage`, not `memberships.role`. The role column stays because it is
+how memberships are *stored* and synced into SpiceDB. Two places that look like the same
+fact is a known trade-off, bounded by `sync_membership()` being the only writer of workspace
+relations.
+
+A guarded route answers **503** when SpiceDB cannot be reached. That is deliberate: an
+authorizer that is down must never be mistaken for one that said yes.
+
+The default model is restrictive on purpose: workspace membership alone shows no document
+and no meeting. Admins and owners see everything in their workspace; everyone else sees
+what was shared with them. If the client wants "all members see all board packs", that is
+one line in `schema.zed` (`permission view = viewer + editor + workspace->view`), one line in
+`backend.py`, and three expected values in `tests/authz_cases.py`.
+
+---
+
 ## 3. Embedding model choice is not a configuration swap
 
 This is the one architectural decision on the project that cannot be reversed cheaply.

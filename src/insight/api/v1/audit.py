@@ -13,20 +13,20 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 
 from insight.api.deps import SessionDep
 from insight.audit import verify_chain
-from insight.db.tenancy import Tenant
-from insight.models import AuditEvent, AuditKey, WorkspaceRole
+from insight.authz import WorkspacePermission
+from insight.authz.guard import require_workspace
+from insight.db.tenancy import Tenant, TenantContext
+from insight.models import AuditEvent, AuditKey
 
 router = APIRouter(prefix="/v1/audit", tags=["audit"])
-
-VERIFY_ROLES = frozenset({WorkspaceRole.OWNER, WorkspaceRole.ADMIN})
 
 
 class AuditEventOut(BaseModel):
@@ -101,9 +101,11 @@ async def list_events(
 
 
 @router.get("/verify", response_model=ChainReportOut, summary="Recompute this workspace's chain")
-async def verify(tenant: Tenant, session: SessionDep) -> ChainReportOut:
-    if tenant.role not in VERIFY_ROLES:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+async def verify(
+    tenant: Annotated[TenantContext, Depends(require_workspace(WorkspacePermission.MANAGE))],
+    session: SessionDep,
+) -> ChainReportOut:
+    """Owners and admins - decided by SpiceDB (workspace#manage), not a role column."""
     report = await verify_chain(session, tenant.workspace_id)
     return ChainReportOut(
         workspace_id=report.workspace_id,

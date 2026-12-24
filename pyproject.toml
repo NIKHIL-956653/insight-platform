@@ -125,7 +125,7 @@ no_implicit_reexport = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["litellm.*", "langfuse.*", "pdfplumber.*", "sentence_transformers.*", "authzed.*"]
+module = ["litellm.*", "langfuse.*", "pdfplumber.*", "sentence_transformers.*", "authzed.*", "grpcutil"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
