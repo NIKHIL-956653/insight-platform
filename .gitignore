@@ -86,6 +86,7 @@ npm-debug.log*
 /logs/
 .docker-volumes/
 /pgdata/
+dump.rdb          # redis snapshot, if a local redis-server runs from the repo root
 
 # ---------------------------------------------------------------------------
 # IDE and OS
